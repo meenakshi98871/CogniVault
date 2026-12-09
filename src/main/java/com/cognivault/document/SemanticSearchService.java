@@ -1,6 +1,7 @@
 
 package com.cognivault.document;
 
+import com.cognivault.ExternalServiceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +22,14 @@ public class SemanticSearchService {
 
     public List<DocumentChunk> search(String query, int topK) {
 
+        return searchWithScores(query, topK).stream()
+            .map(SemanticSearchHit::chunk)
+            .toList();
+        }
+
+        public List<SemanticSearchHit> searchWithScores(
+            String query, int topK) {
+
         if (query == null || query.isBlank() || topK <= 0) {
             return List.of();
         }
@@ -28,9 +37,9 @@ public class SemanticSearchService {
         List<Double> queryEmbedding =
                 embeddingService.generateEmbedding(query);
 
-        if (queryEmbedding.size() != 768) {
-            throw new IllegalArgumentException(
-                    "Query embedding must contain 768 dimensions.");
+        if (queryEmbedding == null || queryEmbedding.size() != 768) {
+            throw new ExternalServiceException(
+                "Ollama returned an embedding with an invalid dimension.");
         }
 
         StringBuilder vector = new StringBuilder("[");
@@ -47,18 +56,21 @@ public class SemanticSearchService {
         return jdbcTemplate.query(
                 """
                 SELECT dc.id, d.name AS document_name,
-                       dc.chunk_index, dc.content
+                      dc.chunk_index, dc.content,
+                      dc.embedding <=> ?::vector AS cosine_distance
                 FROM document_chunks dc
                 JOIN documents d ON d.id = dc.document_id
                 ORDER BY dc.embedding <=> ?::vector
                 LIMIT ?
                 """,
-                (rs, rowNum) -> new DocumentChunk(
+                (rs, rowNum) -> new SemanticSearchHit(
+                    new DocumentChunk(
                         String.valueOf(rs.getLong("id")),
                         rs.getString("document_name"),
                         rs.getInt("chunk_index"),
-                        rs.getString("content")
-                ),
+                        rs.getString("content")),
+                    rs.getDouble("cosine_distance")),
+                vector.toString(),
                 vector.toString(),
                 topK
         );

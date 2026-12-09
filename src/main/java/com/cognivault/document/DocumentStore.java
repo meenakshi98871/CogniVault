@@ -87,6 +87,40 @@ public class DocumentStore {
         );
     }
 
+        @Transactional
+    public void deleteChunksByDocumentName(String documentName) {
+        jdbcTemplate.update(
+                """
+                DELETE FROM document_chunks
+                WHERE document_id IN (
+                    SELECT id FROM documents WHERE name = ?
+                )
+                """,
+                documentName
+        );
+    }
+
+        @Transactional
+    public void replaceDocumentChunks(
+            List<DocumentChunk> chunks,
+            List<List<Double>> embeddings) {
+
+        if (chunks == null || chunks.isEmpty()
+                || embeddings == null
+                || chunks.size() != embeddings.size()) {
+            throw new IllegalArgumentException(
+                    "Chunks and embeddings must have matching entries.");
+        }
+
+        String documentName = chunks.get(0).getDocumentName();
+
+        deleteChunksByDocumentName(documentName);
+
+        for (int i = 0; i < chunks.size(); i++) {
+            saveChunkWithEmbedding(chunks.get(i), embeddings.get(i));
+        }
+    }
+
     public List<DocumentChunk> getAllChunks() {
         return jdbcTemplate.query(
                 """

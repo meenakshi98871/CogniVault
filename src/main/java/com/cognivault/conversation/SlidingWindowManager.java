@@ -23,11 +23,10 @@ public class SlidingWindowManager {
             return List.of();
         }
 
-        int messagesToSummarize =
-                messages.size() - RECENT_MESSAGES_TO_KEEP;
+        int windowStart = getWindowStart(messages);
 
         return new ArrayList<>(
-                messages.subList(0, messagesToSummarize)
+            messages.subList(0, windowStart)
         );
     }
     
@@ -40,10 +39,26 @@ public List<ConversationMessage> getRecentMessages(
 
     return new ArrayList<>(
             messages.subList(
-                    messages.size() - RECENT_MESSAGES_TO_KEEP,
+                getWindowStart(messages),
                     messages.size()
             )
     );
 }
+
+        private int getWindowStart(List<ConversationMessage> messages) {
+        int windowStart = Math.max(
+            0, messages.size() - RECENT_MESSAGES_TO_KEEP);
+
+        if (windowStart < messages.size()
+                && !"user".equalsIgnoreCase(messages.get(windowStart).getRole())) {
+            for (int index = windowStart - 1; index >= 0; index--) {
+                if ("user".equalsIgnoreCase(messages.get(index).getRole())) {
+                    return index;
+                }
+            }
+        }
+
+        return windowStart;
+        }
 
 }

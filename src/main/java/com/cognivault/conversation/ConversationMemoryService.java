@@ -44,6 +44,16 @@ public class ConversationMemoryService {
                         message.getRole() + ": " + message.getContent())
                 .collect(Collectors.joining("\n"));
 
+        String priorMemory = memoryAgent.retrieveRelevantMemories(textToSummarize)
+                .stream()
+                .map(memory -> String.valueOf(memory.get("content")))
+                .filter(content -> !content.isBlank())
+                .collect(Collectors.joining("\n"));
+        if (!priorMemory.isBlank()) {
+            textToSummarize = "Prior conversation memory:\n" + priorMemory
+                    + "\n\nNew messages to integrate:\n" + textToSummarize;
+        }
+
         // Summarize and persist before modifying the active conversation.
         memoryAgent.createMemory(textToSummarize);
 

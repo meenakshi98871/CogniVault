@@ -1,6 +1,7 @@
 
 package com.cognivault.agent;
 
+import com.cognivault.ExternalServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,13 @@ public class PlanningAgent {
     private final ObjectMapper objectMapper;
 
     public PlanningAgent() {
-        this.restClient = RestClient.builder()
-                .baseUrl("http://localhost:11434")
-                .build();
+                this(RestClient.builder()
+                                .baseUrl("http://localhost:11434")
+                                .build());
+        }
 
+        PlanningAgent(RestClient restClient) {
+                this.restClient = restClient;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -71,6 +75,7 @@ public class PlanningAgent {
                   ],
                   "executionStrategy": "sequential or parallel",
                   "requiresRetrieval": true,
+                  "retrievalTopK": 5,
                   "requiresMemory": false,
                   "requiresTools": false
                 }
@@ -94,8 +99,8 @@ public class PlanningAgent {
                 .body(Map.class);
 
         if (response == null || response.get("response") == null) {
-            throw new IllegalStateException(
-                    "Ollama returned an empty planning response");
+            throw new ExternalServiceException(
+                    "Ollama returned an empty planning response.");
         }
 
         try {
@@ -108,8 +113,8 @@ public class PlanningAgent {
             return plan;
 
         } catch (Exception e) {
-            throw new IllegalStateException(
-                    "Could not parse or validate execution plan", e);
+            throw new ExternalServiceException(
+                    "Ollama returned an invalid execution plan.", e);
         }
     }
 
@@ -117,7 +122,7 @@ public class PlanningAgent {
         if (!(plan.get("goal") instanceof String)
                 || !(plan.get("steps") instanceof List<?>)
                 || ((List<?>) plan.get("steps")).isEmpty()) {
-            throw new IllegalStateException(
+            throw new ExternalServiceException(
                     "Planning Agent returned an invalid plan");
         }
 
@@ -126,7 +131,7 @@ public class PlanningAgent {
                     || !(step.get("agent") instanceof String)
                     || !(step.get("action") instanceof String)
                     || !(step.get("dependsOn") instanceof List<?>)) {
-                throw new IllegalStateException(
+                throw new ExternalServiceException(
                         "Planning Agent returned an invalid step");
             }
         }

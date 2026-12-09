@@ -1,6 +1,7 @@
 
 package com.cognivault.agent;
 
+import com.cognivault.ExternalServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -16,14 +17,26 @@ public class QueryUnderstandingAgent {
     private final ObjectMapper objectMapper;
 
     public QueryUnderstandingAgent() {
-    this.restClient = RestClient.builder()
-            .baseUrl("http://localhost:11434")
-            .build();
+        this(RestClient.builder()
+                .baseUrl("http://localhost:11434")
+                .build());
+    }
 
-    this.objectMapper = new ObjectMapper();
-}
+    QueryUnderstandingAgent(RestClient restClient) {
+        this.restClient = restClient;
+        this.objectMapper = new ObjectMapper();
+    }
 
     public Map<String, Object> understandQuery(String question) {
+                return understandQuery(question, "");
+        }
+
+        public Map<String, Object> understandQuery(
+                        String question, String memoryContext) {
+
+                String memorySection = memoryContext == null || memoryContext.isBlank()
+                                ? "No relevant conversation memory was found."
+                                : memoryContext;
 
         String prompt = """
                 You are CogniVault's Query Understanding Agent.
@@ -36,6 +49,9 @@ public class QueryUnderstandingAgent {
                 3. Analyze the type of task.
                 4. Rewrite the question as a clear search query
                    while preserving its original meaning.
+                                         5. Use conversation memory only to resolve references
+                                                 in a follow-up question. Do not treat memory as
+                                                 evidence for the document answer.
 
                 Return only valid JSON with these fields:
                 {
@@ -49,7 +65,10 @@ public class QueryUnderstandingAgent {
 
                 USER QUESTION:
                 %s
-                """.formatted(question);
+
+                CONVERSATION MEMORY (interpretation only):
+                %s
+                """.formatted(question, memorySection);
 
         Map<String, Object> request = Map.of(
                 "model", "llama3.2:3b",
@@ -66,8 +85,8 @@ public class QueryUnderstandingAgent {
                 .body(Map.class);
 
         if (response == null || response.get("response") == null) {
-            throw new IllegalStateException(
-                    "Ollama returned an empty response");
+            throw new ExternalServiceException(
+                    "Ollama returned an empty query-analysis response.");
         }
 
         try {
@@ -76,8 +95,8 @@ public class QueryUnderstandingAgent {
                     new TypeReference<Map<String, Object>>() {}
             );
         } catch (Exception e) {
-            throw new IllegalStateException(
-                    "Could not parse query analysis JSON", e);
+            throw new ExternalServiceException(
+                    "Ollama returned invalid query-analysis JSON.", e);
         }
     }
 }

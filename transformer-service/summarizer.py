@@ -32,10 +32,15 @@ def summarize_memory(text: str) -> str:
         return ""
 
     prompt = (
-        "Create a concise memory note from the information below. "
-        "Preserve important project facts, technologies, completed work, "
-        "and next tasks. Combine related facts into short sentences. "
-        "Use no more than 3 sentences. Do not invent information.\n\n"
+        "Create a concise factual memory from the information below. "
+        "Preserve names, dates, numeric values, decisions, user "
+        "preferences, unresolved questions, and next tasks exactly. "
+        "When prior memory and new messages are both present, carry forward "
+        "prior facts unless new messages explicitly correct them, and add "
+        "new decisions or unresolved tasks without replacing unrelated facts. "
+        "Keep important facts even when shortening related details. "
+        "Use up to 5 short sentences or compact labeled facts. "
+        "Do not infer or invent information.\n\n"
         f"Information:\n{text}\n\n"
         "Concise memory note:"
     )

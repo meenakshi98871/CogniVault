@@ -1,5 +1,6 @@
 package com.cognivault.document;
 
+import com.cognivault.ExternalServiceException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.http.MediaType;
@@ -24,16 +25,26 @@ public class EmbeddingService {
                 "input", text
         );
 
-        Map response = restClient.post()
+        Map<?, ?> response = restClient.post()
                 .uri("/api/embed")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(request)
                 .retrieve()
                 .body(Map.class);
 
-        List<List<Double>> embeddings =
-                (List<List<Double>>) response.get("embeddings");
+        Object value = response == null ? null : response.get("embeddings");
+        if (!(value instanceof List<?> embeddings)
+                || embeddings.isEmpty()
+                || !(embeddings.get(0) instanceof List<?> firstEmbedding)
+                || firstEmbedding.isEmpty()
+                || firstEmbedding.stream().anyMatch(
+                        component -> !(component instanceof Number))) {
+            throw new ExternalServiceException(
+                    "Ollama returned an invalid embedding response.");
+        }
 
-        return embeddings.get(0);
+        return firstEmbedding.stream()
+                .map(component -> ((Number) component).doubleValue())
+                .toList();
     }
 }

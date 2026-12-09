@@ -4,6 +4,8 @@ import "./App.css";
 function App() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [executionLog, setExecutionLog] = useState([]);
+  const [citations, setCitations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -84,22 +86,26 @@ useEffect(() => {
 
     setLoading(true);
     setAnswer("");
+    setExecutionLog([]);
+    setCitations([]);
     setError("");
 
     try {
       const response = await fetch(
-        `http://localhost:8080/api/documents/ask?q=${encodeURIComponent(
+        `http://localhost:8080/api/documents/ask/workflow?q=${encodeURIComponent(
           question
         )}`
       );
 
-      const result = await response.text();
+      const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result || "Failed to get an answer.");
+        throw new Error(result.message || "Failed to get an answer.");
       }
 
-      setAnswer(result);
+      setAnswer(result.answer);
+      setExecutionLog(result.executionLog || []);
+      setCitations(result.retrievedChunks || []);
     } catch (err) {
       setError(
         err.message === "Failed to fetch"
@@ -225,6 +231,34 @@ useEffect(() => {
               <div className="answer-box" aria-live="polite">
                 <strong>✧ CogniVault's Answer</strong>
                 <p>{answer}</p>
+                {citations.length > 0 && (
+                  <section className="answer-citations" aria-label="Sources">
+                    <h4>Sources</h4>
+                    <ol>
+                      {citations.map((citation, index) => (
+                        <li key={citation.id}>
+                          <strong>[{index + 1}] {citation.documentName}</strong>
+                          <span>Chunk {citation.chunkIndex + 1}</span>
+                          <blockquote>{citation.content}</blockquote>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
+                {executionLog.length > 0 && (
+                  <details className="execution-log">
+                    <summary>Agent execution log</summary>
+                    <ol>
+                      {executionLog.map((step) => (
+                        <li key={`${step.step}-${step.agent}`}>
+                          <strong>{step.agent}</strong>
+                          <span>{step.status}</span>
+                          <pre>{step.output}</pre>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
               </div>
             )}
 

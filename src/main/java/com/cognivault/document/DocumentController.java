@@ -6,6 +6,7 @@ import com.cognivault.agent.PlanningAgent;
 import com.cognivault.agent.QueryUnderstandingAgent;
 import com.cognivault.agent.ReasoningAgent;
 import com.cognivault.agent.RetrievalAgent;
+import com.cognivault.agent.AgentOrchestrationService;
 import com.cognivault.conversation.ConversationManager;
 import com.cognivault.conversation.ConversationMemoryService;
 import com.cognivault.conversation.ConversationMessage;
@@ -13,6 +14,7 @@ import com.cognivault.conversation.ConversationMessage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -37,6 +39,7 @@ public class DocumentController {
     private final MemoryRepository memoryRepository;
     private final ConversationManager conversationManager;
     private final ConversationMemoryService conversationMemoryService;
+    private final AgentOrchestrationService agentOrchestrationService;
 
     public DocumentController(
         TextChunkingService chunkingService,
@@ -51,7 +54,8 @@ public class DocumentController {
         MemoryAgent memoryAgent,
     MemoryRepository memoryRepository,
     ConversationManager conversationManager,
-    ConversationMemoryService conversationMemoryService) {
+    ConversationMemoryService conversationMemoryService,
+    AgentOrchestrationService agentOrchestrationService) {
     this.chunkingService = chunkingService;
     this.documentStore = documentStore;
     this.embeddingService = embeddingService;
@@ -65,6 +69,7 @@ public class DocumentController {
     this.memoryRepository = memoryRepository;
     this.conversationManager = conversationManager;
     this.conversationMemoryService = conversationMemoryService;
+    this.agentOrchestrationService = agentOrchestrationService;
     
 }
 
@@ -79,24 +84,43 @@ public class DocumentController {
             @RequestParam("file") MultipartFile file) throws IOException {
 
         if (file.isEmpty()) {
-            return "Please upload a non-empty file.";
+            throw new IllegalArgumentException(
+                    "Please upload a non-empty text file.");
+        }
+
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || !fileName.toLowerCase().endsWith(".txt")) {
+            throw new IllegalArgumentException(
+                    "Only .txt documents are supported.");
         }
 
         String content = new String(
                 file.getBytes(), StandardCharsets.UTF_8);
+        if (content.isBlank()) {
+            throw new IllegalArgumentException(
+                    "The uploaded document contains no text.");
+        }
 
         List<DocumentChunk> chunks = chunkingService.splitIntoChunks(
-        content, file.getOriginalFilename());
+            content, fileName);
+
+        if (chunks.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No text chunks could be extracted.");
+        }
+
+        List<List<Double>> embeddings = new ArrayList<>();
+
         for (DocumentChunk chunk : chunks) {
-    List<Double> embedding =
-            embeddingService.generateEmbedding(chunk.getContent());
+            List<Double> embedding =
+                embeddingService.generateEmbedding(chunk.getContent());
 
-    documentStore.saveChunkWithEmbedding(chunk, embedding);
-}
+            embeddings.add(embedding);
+        }
 
+        documentStore.replaceDocumentChunks(chunks, embeddings);
 
-
-        return "Document received: " + file.getOriginalFilename()
+        return "Document received: " + fileName
                 + "\nCharacters extracted: " + content.length()
                 + "\nChunks created: " + chunks.size()
                 + "\n\nFirst chunk:\n" + chunks.get(0).getContent();
@@ -127,20 +151,19 @@ public class DocumentController {
 
         @GetMapping("/ask")
 public String askQuestion(@RequestParam("q") String question) {
+            return agentOrchestrationService.execute(question).answer();
+        }
 
-    List<DocumentChunk> relevantChunks =
-            semanticSearchService.search(question, 3);
+        @GetMapping("/ask/workflow")
+        public com.cognivault.agent.AgentWorkflowResult askWithWorkflow(
+                @RequestParam("q") String question) {
+            return agentOrchestrationService.execute(question);
+        }
 
-    if (relevantChunks.isEmpty()) {
-        return "No relevant document chunks found.";
-    }
-
-    String context = relevantChunks.stream()
-            .map(DocumentChunk::getContent)
-            .reduce("", (first, second) -> first + "\n" + second);
-
-    return answerGenerationService.generateAnswer(
-            question, context);
+        @GetMapping("/executions/{executionId}")
+        public List<com.cognivault.agent.AgentExecutionStep> getExecutionLog(
+                @PathVariable String executionId) {
+            return agentOrchestrationService.getExecutionLog(executionId);
 }
 
 @GetMapping("/understand")

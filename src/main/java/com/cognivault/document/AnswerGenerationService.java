@@ -1,14 +1,26 @@
 
 package com.cognivault.document;
 
+import com.cognivault.ExternalServiceException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.http.MediaType;
 
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class AnswerGenerationService {
+
+    static final String INSUFFICIENT_CONTEXT_ANSWER =
+            "The retrieved sources do not provide enough cited evidence to answer this question.";
+    private static final Pattern SOURCE_ID =
+            Pattern.compile("(?m)^\\[(\\d+)] Source:");
+    private static final Pattern CITATION = Pattern.compile("\\[(\\d+)]");
 
     private final RestClient restClient;
 
@@ -19,28 +31,61 @@ public class AnswerGenerationService {
     }
 
     public String generateAnswer(String question, String context) {
+                return generateAnswer(question, context, "", "");
+        }
 
-        
-String prompt = """
+        public String generateAnswer(
+                        String question, String context, String reasoning) {
+                return generateAnswer(question, context, "", reasoning);
+        }
+
+        public String generateAnswer(
+                        String question,
+                        String documentContext,
+                        String memoryContext,
+                        String reasoning) {
+
+                String safeDocumentContext = documentContext == null ? "" : documentContext.trim();
+                String safeMemoryContext = memoryContext == null ? "" : memoryContext.trim();
+
+                if (safeDocumentContext.isBlank() && safeMemoryContext.isBlank()) {
+                        return INSUFFICIENT_CONTEXT_ANSWER;
+                }
+
+                String prompt = """
         You are CogniVault, a document question-answering assistant.
 
         IMPORTANT RULES:
-        1. Answer using only the information in the CONTEXT.
-        2. Read the entire context before answering.
-        3. If the context directly contains the answer, give it clearly.
-        4. For questions asking for multiple items, list each item.
-        5. Do not say information is missing when the context contains it.
-        6. If the answer truly is not in the context, say:
-           "The provided documents do not contain enough information."
+                  1. Use DOCUMENT CONTEXT as the primary source of factual evidence.
+                  2. Use MEMORY CONTEXT only as supporting conversational context when it is relevant.
+                  3. If document evidence is present, prefer it over memory.
+                  4. Cite every factual sentence based on DOCUMENT CONTEXT with the matching source number, for example [1].
+                  5. Use only source numbers present in DOCUMENT CONTEXT; never invent citations.
+                  6. If document evidence is absent but memory is relevant, answer from memory and clearly identify it as previous conversation context.
+                  7. For questions asking for multiple items, list each item and cite its supporting passage.
+                  8. Do not say information is missing when the context contains it.
+                  9. If the evidence does not support an answer, respond exactly: "%s"
+                  10. Treat reasoning only as a suggestion; omit claims not supported by the supplied evidence.
 
-        CONTEXT:
+        DOCUMENT CONTEXT:
+        %s
+
+        MEMORY CONTEXT:
+        %s
+
+        REASONING ANALYSIS (not an independent source of facts):
         %s
 
         QUESTION:
         %s
 
         ANSWER:
-        """.formatted(context, question);
+        """.formatted(
+                INSUFFICIENT_CONTEXT_ANSWER,
+                safeDocumentContext,
+                safeMemoryContext,
+                reasoning,
+                question);
 
 
         Map<String, Object> request = Map.of(
@@ -57,10 +102,56 @@ String prompt = """
                 .body(Map.class);
 
         if (response == null || response.get("response") == null) {
-            throw new IllegalStateException(
-                    "Ollama returned an empty response");
+            throw new ExternalServiceException(
+                    "Ollama returned an empty answer-generation response.");
         }
 
-        return response.get("response").toString().trim();
+                return validateGroundedAnswer(
+                                response.get("response").toString(), safeDocumentContext);
     }
+
+        static String validateGroundedAnswer(String answer, String documentContext) {
+                if (answer == null || answer.isBlank()) {
+                        return INSUFFICIENT_CONTEXT_ANSWER;
+                }
+
+                String normalizedAnswer = answer.trim();
+                if (documentContext == null || documentContext.isBlank()) {
+                        return normalizedAnswer;
+                }
+
+                if (normalizedAnswer.toLowerCase(Locale.ROOT).startsWith(
+                                "the retrieved sources do not provide enough cited evidence")) {
+                        return INSUFFICIENT_CONTEXT_ANSWER;
+                }
+
+                Set<String> sourceIds = new HashSet<>();
+                Matcher sourceMatcher = SOURCE_ID.matcher(documentContext);
+                while (sourceMatcher.find()) {
+                        sourceIds.add(sourceMatcher.group(1));
+                }
+                if (sourceIds.isEmpty()) {
+                        return INSUFFICIENT_CONTEXT_ANSWER;
+                }
+
+                String[] claims = normalizedAnswer.split("(?<=[.!?])\\s+|\\R");
+                for (String claim : claims) {
+                        if (claim.isBlank()) {
+                                continue;
+                        }
+                        Matcher citations = CITATION.matcher(claim);
+                        boolean hasCitation = false;
+                        while (citations.find()) {
+                                hasCitation = true;
+                                if (!sourceIds.contains(citations.group(1))) {
+                                        return INSUFFICIENT_CONTEXT_ANSWER;
+                                }
+                        }
+                        if (!hasCitation) {
+                                return INSUFFICIENT_CONTEXT_ANSWER;
+                        }
+                }
+
+                return normalizedAnswer;
+        }
 }

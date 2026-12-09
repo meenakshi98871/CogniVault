@@ -359,6 +359,91 @@ nav {
   background: #8069ef;
 }
 
+.execution-log {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #303142;
+  color: #b6b7c9;
+  font-size: 11px;
+}
+
+.answer-citations {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #303142;
+}
+
+.answer-citations h4 {
+  margin: 0 0 10px;
+  color: #c9c4e7;
+  font-size: 11px;
+}
+
+.answer-citations ol {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.answer-citations li strong {
+  color: #eeeafa;
+  font-size: 11px;
+}
+
+.answer-citations li > span {
+  margin-left: 8px;
+  color: #a4a5ba;
+  font-size: 10px;
+}
+
+.answer-citations blockquote {
+  margin: 7px 0 0;
+  padding: 8px 10px;
+  border-left: 2px solid #8e9b71;
+  background: #10140f;
+  color: #c1c5b5;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.execution-log summary {
+  color: #c9c4e7;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.execution-log ol {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding-left: 20px;
+}
+
+.execution-log li strong {
+  color: #eeeafa;
+}
+
+.execution-log li > span {
+  margin-left: 8px;
+  color: #73d5a5;
+  text-transform: capitalize;
+}
+
+.execution-log pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 7px 0 0;
+  padding: 9px;
+  border: 1px solid #2b2c39;
+  border-radius: 6px;
+  background: #0e0f17;
+  color: #aeb0c2;
+  font: 10px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
 footer {
   text-align: center;
   color: #64657a;
