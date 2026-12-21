@@ -1,34 +1,90 @@
+# CogniVault
+### Agentic RAG & Hierarchical Memory System
 
-# Agentic RAG
+CogniVault is an AI-powered knowledge management system that combines Retrieval-Augmented Generation (RAG), agent-based orchestration, and hierarchical memory to deliver context-aware responses from documents and conversation history.
 
-An AI-powered document question-answering system, built with Java, Spring Boot, and a locally running LLM using Ollama.
+Built using Java Spring Boot, React, PostgreSQL, Python, and Ollama.
 
-## Planned Features
+## Features
 
-- Document ingestion and text extraction
-- Text chunking and embedding generation
-- Semantic retrieval using a vector database
-- Local LLM-based answer generation
-- Web-based chat interface
-- Future extension to Agentic RAG with planning, validation, and memory
+- **Document Q&A:** Retrieve relevant information from uploaded documents.
+- **Semantic Search:** Find relevant content using vector embeddings and similarity search.
+- **Agentic RAG:** Coordinate specialized AI agents for retrieval and response generation.
+- **Hierarchical Memory:** Organize information into working, episodic, and semantic memory.
+- **Conversation Summarization:** Manage longer conversations using transformer-based summarization.
+- **Local LLM Integration:** Run language and embedding models through Ollama.
 
-## Testing
+## Architecture
 
-Run the default unit and database integration tests with:
-
-```powershell
-mvn test
+```mermaid
+flowchart TD
+    A[React Frontend] --> B[Spring Boot Backend]
+    B --> C[Document Processing]
+    B --> D[Agentic RAG]
+    B --> E[Conversation Memory]
+    C --> F[Embeddings]
+    D --> G[AI Agents]
+    E --> H[Summarization]
+    F --> I[(PostgreSQL + pgvector)]
+    G --> I
+    H --> I
+    B --> J[Python Transformer Service]
+    J --> K[Ollama]
 ```
 
-The live Ollama and Python summarizer tests are opt-in. Start PostgreSQL, Ollama
-with the `llama3.2:3b` and `nomic-embed-text` models, and the Python summarizer
-on `127.0.0.1:8000`, then run in PowerShell:
+## Tech Stack
 
-```powershell
-$env:COGNIVAULT_REAL_SERVICES = "true"
-mvn -Dtest=AgentServicesIntegrationTest test
+| Category | Technologies |
+|---|---|
+| Backend | Java 17, Spring Boot |
+| Frontend | React, Vite |
+| Database | PostgreSQL, pgvector |
+| AI/ML | RAG, Embeddings, Agentic AI |
+| Models | Llama 3.2, Nomic Embed Text |
+| Processing | Python, FastAPI |
+| Tools | Git, GitHub, Maven, Ollama |
+
+## Getting Started
+
+### Prerequisites
+- Java 17
+- Python
+- Node.js and npm
+- PostgreSQL with pgvector
+- Ollama
+
+### Clone Repository
+
+```bash
+git clone https://github.com/meenakshi98871/CogniVault.git
+cd CogniVault
 ```
 
-The live suite exercises individual LLM-backed agents, embeddings and memory
-summarization, plus end-to-end orchestration across multiple documents. Its
-answer checks require citations for document-supported responses.
+### Start Backend
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+### Start Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Start PostgreSQL, Ollama, and the Python transformer service using their respective project configurations.
+
+## Development Status
+
+CogniVault is an actively evolving project. Current development focuses on improving:
+
+- Agent orchestration and retrieval.
+- Hierarchical conversational memory.
+- Summarization quality.
+- Integration testing and reliability.
+
+## Author
+
+**Meenakshi Kumawat**
