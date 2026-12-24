@@ -218,7 +218,7 @@ public java.util.List<java.util.Map<String, Object>> getMemories() {
     return memoryRepository.getAllMemories();
 }
 
-@PostMapping("/conversation/message")
+
 public Map<String, Object> addConversationMessage(
         @RequestBody Map<String, String> request) {
 

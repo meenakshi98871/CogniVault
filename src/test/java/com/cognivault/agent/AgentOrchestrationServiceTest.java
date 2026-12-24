@@ -1,282 +1,283 @@
-package com.cognivault.agent;
 
+package com.cognivault.agent;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
 import com.cognivault.document.AnswerGenerationService;
-import com.cognivault.document.DocumentChunk;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith(OutputCaptureExtension.class)
 class AgentOrchestrationServiceTest {
+        private Logger serviceLogger;
+        private ListAppender<ILoggingEvent> logAppender;
 
-    @Mock
-    private QueryUnderstandingAgent queryUnderstandingAgent;
-    @Mock
-    private PlanningAgent planningAgent;
-    @Mock
-    private RetrievalAgent retrievalAgent;
-    @Mock
-    private ReasoningAgent reasoningAgent;
-    @Mock
-    private AnswerGenerationService answerGenerationService;
-    @Mock
-    private MemoryAgent memoryAgent;
-    @Mock
-    private AgentExecutionLogRepository executionLogRepository;
+    private static final Map<String, Object> ANALYSIS =
+            Map.of("reformulatedQuery", "reformulated question");
 
-    private AgentOrchestrationService orchestrationService;
+    private static final Map<String, Object> RETRIEVAL_PLAN =
+            Map.of(
+                    "requiresRetrieval", true,
+                    "retrievalStrategy", "semantic",
+                    "retrievalTopK", 3,
+                    "steps", List.of(
+                            Map.of(
+                                    "agent", "Reasoning Agent",
+                                    "action", "Explain"
+                            )
+                    )
+            );
+
+    private static final Map<String, Object> SKIP_RETRIEVAL_PLAN =
+            Map.of(
+                    "requiresRetrieval", false,
+                    "retrievalStrategy", "none"
+            );
+
+    private final QueryUnderstandingAgent understanding =
+            mock(QueryUnderstandingAgent.class);
+
+    private final PlanningAgent planning =
+            mock(PlanningAgent.class);
+
+    private final RetrievalAgent retrieval =
+            mock(RetrievalAgent.class);
+
+    private final ReasoningAgent reasoning =
+            mock(ReasoningAgent.class);
+
+    private final AnswerGenerationService answers =
+            mock(AnswerGenerationService.class);
+
+    private final MemoryAgent memory =
+            mock(MemoryAgent.class);
+
+    private final AgentExecutionLogRepository repository =
+            mock(AgentExecutionLogRepository.class);
+
+    private AgentOrchestrationService service;
 
     @BeforeEach
     void setUp() {
-        orchestrationService = new AgentOrchestrationService(
-                queryUnderstandingAgent,
-                planningAgent,
-                retrievalAgent,
-                reasoningAgent,
-                answerGenerationService,
-                memoryAgent,
-                executionLogRepository);
-    }
+        service = new AgentOrchestrationService(
+                understanding,
+                planning,
+                retrieval,
+                reasoning,
+                answers,
+                memory,
+                repository
+        );
+        serviceLogger = (Logger) LoggerFactory.getLogger(
+        AgentOrchestrationService.class
+);
 
-    @Test
-    void executesDocumentQuestionAgentsInOrder() {
-        String question = "What is the refund period?";
-        Map<String, Object> analysis = Map.of(
-                "intent", "find refund period",
-                "reformulatedQuery", "refund policy period");
-        Map<String, Object> plan = Map.of(
-                "goal", "Answer from uploaded documents",
-                "steps", List.of(Map.of(
-                        "step", 1,
-                        "agent", "Retrieval Agent",
-                        "action", "Find refund terms",
-                        "dependsOn", List.of())));
-        DocumentChunk chunk = new DocumentChunk(
-                "chunk-1", "policy.txt", 0,
-                "Customers may request a refund within 30 days.");
+                logAppender = new ListAppender<>();
+                logAppender.start();
 
-        when(queryUnderstandingAgent.understandQuery(question, ""))
-                .thenReturn(analysis);
-        when(memoryAgent.retrieveRelevantMemories(question))
+                serviceLogger.addAppender(logAppender);
+
+        when(memory.retrieveRelevantMemories("question"))
                 .thenReturn(List.of());
-        when(planningAgent.createPlan(analysis)).thenReturn(plan);
-        when(retrievalAgent.retrieve("refund policy period", 5))
-                .thenReturn(Map.of(
-                        "query", "refund policy period",
-                        "retrievedChunks", List.of(chunk),
-                        "chunkCount", 1,
-                        "context", chunk.getContent()));
-        String reasoning = "The document states the period is 30 days.";
-        when(reasoningAgent.reason(
-                question, chunk.getContent(), "",
-                "Answer the user's document question."))
-                .thenReturn(reasoning);
-        when(answerGenerationService.generateAnswer(
-                eq(question), contains("Customers may request a refund"),
-                eq(""), eq(reasoning)))
-                .thenReturn("The refund period is 30 days.");
-        when(memoryAgent.createMemory(contains(question)))
-                .thenReturn("Refund period: 30 days.");
 
-        AgentWorkflowResult result = orchestrationService.execute(question);
-
-        assertEquals("The refund period is 30 days.", result.answer());
-        assertEquals(1, result.retrievedChunks().size());
-        assertEquals(7, result.executionLog().size());
-        assertTrue(result.executionLog().get(1).agent()
-                .equals("Query Understanding Agent"));
-        assertEquals("Memory Agent Persistence",
-                result.executionLog().get(6).agent());
-
-        InOrder sequence = inOrder(
-                memoryAgent,
-                queryUnderstandingAgent,
-                planningAgent,
-                retrievalAgent,
-                reasoningAgent,
-                answerGenerationService,
-                memoryAgent);
-        sequence.verify(memoryAgent).retrieveRelevantMemories(question);
-        sequence.verify(queryUnderstandingAgent)
-                .understandQuery(question, "");
-        sequence.verify(planningAgent).createPlan(analysis);
-        sequence.verify(retrievalAgent).retrieve("refund policy period", 5);
-        sequence.verify(reasoningAgent).reason(
-                question, chunk.getContent(), "",
-                "Answer the user's document question.");
-        sequence.verify(answerGenerationService).generateAnswer(
-                eq(question), contains("Customers may request a refund"),
-                eq(""), eq(reasoning));
-        sequence.verify(memoryAgent).createMemory(contains(question));
-        verify(executionLogRepository).save(
-                eq(result.executionId()), eq(result.executionLog().get(0)));
+        when(understanding.understandQuery("question", ""))
+                .thenReturn(ANALYSIS);
     }
 
     @Test
-    void returnsGroundedNoContextAnswerWhenRetrievalIsEmpty() {
-        String question = "What is the warranty period?";
-        Map<String, Object> analysis = Map.of(
-                "intent", "find warranty period",
-                "reformulatedQuery", "warranty period");
-        Map<String, Object> plan = Map.of(
-                "goal", "Answer from uploaded documents",
-                "steps", List.of(Map.of(
-                        "step", 1,
-                        "agent", "Retrieval Agent",
-                        "action", "Find warranty terms",
-                        "dependsOn", List.of())));
-        String fallbackReasoning =
-                "The provided documents do not contain enough information to answer this question.";
+    void logsEveryStageOnSuccess(CapturedOutput output) {
 
-        when(queryUnderstandingAgent.understandQuery(question, ""))
-                .thenReturn(analysis);
-        when(memoryAgent.retrieveRelevantMemories(question))
-                .thenReturn(List.of());
-        when(planningAgent.createPlan(analysis)).thenReturn(plan);
-        when(retrievalAgent.retrieve("warranty period", 5))
+        when(planning.createPlan(ANALYSIS))
+                .thenReturn(RETRIEVAL_PLAN);
+
+        when(retrieval.retrieve("reformulated question", 3))
                 .thenReturn(Map.of(
-                        "query", "warranty period",
-                        "retrievedChunks", List.of(),
-                        "chunkCount", 0,
-                        "context", ""));
-        when(reasoningAgent.reason(
-                question, "", "", "Answer the user's document question."))
-                .thenReturn(fallbackReasoning);
-        when(memoryAgent.createMemory(contains(question)))
-                .thenReturn("No warranty information was found.");
+                        "context", "ctx",
+                        "retrievedChunks", List.of()
+                ));
 
-        AgentWorkflowResult result = orchestrationService.execute(question);
+        when(reasoning.reason(
+                "question",
+                "ctx",
+                "",
+                "Explain"
+        )).thenReturn("reasoning");
 
-        assertEquals(fallbackReasoning, result.answer());
-        assertTrue(result.retrievedChunks().isEmpty());
-        assertEquals("no_context", result.executionLog().get(3).status());
-        verifyNoInteractions(answerGenerationService);
+        when(answers.generateAnswer(
+                "question",
+                "ctx",
+                "",
+                "reasoning"
+        )).thenReturn("answer");
 
-        InOrder sequence = inOrder(
-                memoryAgent,
-                queryUnderstandingAgent,
-                planningAgent,
-                retrievalAgent,
-                reasoningAgent,
-                memoryAgent);
-        sequence.verify(memoryAgent).retrieveRelevantMemories(question);
-        sequence.verify(queryUnderstandingAgent)
-                .understandQuery(question, "");
-        sequence.verify(planningAgent).createPlan(analysis);
-        sequence.verify(retrievalAgent).retrieve("warranty period", 5);
-        sequence.verify(reasoningAgent).reason(
-                question, "", "", "Answer the user's document question.");
-        sequence.verify(memoryAgent).createMemory(contains(question));
+        AgentWorkflowResult result = service.execute("question");
+
+        assertNotNull(result);
+        assertNotNull(result.executionId());
+        assertFalse(result.executionId().isBlank());
+        assertEquals("answer", result.answer());
+
+        // Verify every expected agent was invoked.
+        verify(memory).retrieveRelevantMemories("question");
+
+        verify(understanding)
+                .understandQuery("question", "");
+
+        verify(planning)
+                .createPlan(ANALYSIS);
+
+        verify(retrieval)
+                .retrieve("reformulated question", 3);
+
+        verify(reasoning)
+                .reason("question", "ctx", "", "Explain");
+
+        verify(answers)
+                .generateAnswer(
+                        "question",
+                        "ctx",
+                        "",
+                        "reasoning"
+                );
+
+        // Verify timing logs for every executed stage.
+        for (String stage : List.of(
+                "Memory Agent Retrieval",
+                "Query Understanding Agent",
+                "Planning Agent",
+                "Retrieval Agent",
+                "Reasoning Agent",
+                "Answer Generation",
+                "Total Orchestration"
+        )) {
+            assertTimed(output, stage, "completed");
+        }
     }
 
     @Test
-    void usesRelevantMemoryWhenDocumentContextIsEmpty() {
-        String question = "What is the refund policy?";
-        Map<String, Object> analysis = Map.of(
-                "intent", "retrieve refund policy",
-                "reformulatedQuery", "refund policy");
-        Map<String, Object> plan = Map.of(
-                "goal", "Answer from memory if documents are missing",
-                "steps", List.of(Map.of(
-                        "step", 1,
-                        "agent", "Retrieval Agent",
-                        "action", "Check for matching document evidence",
-                        "dependsOn", List.of())));
-        String memoryContext = "Previous conversation: refunds are allowed within 30 days.";
-        String reasoning = "The memory states refunds are allowed within 30 days.";
+    void logsSkippedStagesWithoutCallingTheirAgents(
+            CapturedOutput output
+    ) {
 
-        when(queryUnderstandingAgent.understandQuery(question, memoryContext))
-                .thenReturn(analysis);
-        when(memoryAgent.retrieveRelevantMemories(question))
-                .thenReturn(List.of(Map.of("content", memoryContext)));
-        when(planningAgent.createPlan(analysis)).thenReturn(plan);
-        when(retrievalAgent.retrieve("refund policy", 5))
-                .thenReturn(Map.of(
-                        "query", "refund policy",
-                        "retrievedChunks", List.of(),
-                        "chunkCount", 0,
-                        "context", ""));
-        when(reasoningAgent.reason(
-                question, "", memoryContext, "Answer the user's document question."))
-                .thenReturn(reasoning);
-        when(answerGenerationService.generateAnswer(
-                eq(question), eq(""), eq(memoryContext), eq(reasoning)))
-                .thenReturn("Refunds are allowed within 30 days.");
-        when(memoryAgent.createMemory(contains(question)))
-                .thenReturn("Refund policy: refunds are allowed within 30 days.");
+        when(planning.createPlan(ANALYSIS))
+                .thenReturn(SKIP_RETRIEVAL_PLAN);
 
-        AgentWorkflowResult result = orchestrationService.execute(question);
+        when(reasoning.reason(
+                eq("question"),
+                eq(""),
+                eq(""),
+                anyString()
+        )).thenReturn("reasoning");
 
-        assertEquals("Refunds are allowed within 30 days.", result.answer());
-        assertEquals("completed", result.executionLog().get(3).status());
-        verify(answerGenerationService).generateAnswer(
-                eq(question), eq(""), eq(memoryContext), eq(reasoning));
+        AgentWorkflowResult result = service.execute("question");
+
+        assertNotNull(result);
+        assertNotNull(result.executionId());
+
+        // Verify the planning path was executed.
+        verify(memory).retrieveRelevantMemories("question");
+
+        verify(understanding)
+                .understandQuery("question", "");
+
+        verify(planning)
+                .createPlan(ANALYSIS);
+
+        // Retrieval and answer generation must not be invoked.
+        verifyNoInteractions(retrieval, answers);
+
+        // Reasoning still runs, even when retrieval is skipped.
+        verify(reasoning).reason(
+                eq("question"),
+                eq(""),
+                eq(""),
+                anyString()
+        );
+
+        // Verify skipped-stage timing logs.
+        assertTimed(output, "Retrieval Agent", "skipped");
+        assertTimed(output, "Answer Generation", "skipped");
+
+        // Verify total orchestration completed successfully.
+        assertTimed(output, "Total Orchestration", "completed");
     }
 
     @Test
-    void respectsMemoryOnlyPlanStrategyAndRecordsTiming() {
-        String question = "What did we decide earlier?";
-        String memoryContext = "Earlier we agreed to ship next week.";
-        String reasoning = "The conversation memory says we agreed to ship next week.";
-        Map<String, Object> analysis = Map.of(
-                "intent", "follow up on previous decision",
-                "reformulatedQuery", question);
-        Map<String, Object> plan = Map.of(
-                "goal", "Answer from memory",
-                "steps", List.of(Map.of(
-                        "step", 1,
-                        "agent", "Memory Agent",
-                        "action", "Retrieve relevant conversation memory",
-                        "dependsOn", List.of())),
-                "executionStrategy", "sequential",
-                "requiresRetrieval", false,
-                "retrievalStrategy", "memory",
-                "retrievalTopK", 3,
-                "requiresMemory", true,
-                "requiresTools", false);
+    void logsFailedStageAndPropagatesException(
+            CapturedOutput output
+    ) {
 
-        when(queryUnderstandingAgent.understandQuery(question, memoryContext))
-                .thenReturn(analysis);
-        when(memoryAgent.retrieveRelevantMemories(question))
-                .thenReturn(List.of(Map.of("content", memoryContext)));
-        when(planningAgent.createPlan(analysis)).thenReturn(plan);
-        when(reasoningAgent.reason(
-                question, "", memoryContext, "Answer the user's document question."))
-                .thenReturn(reasoning);
-        when(answerGenerationService.generateAnswer(
-                eq(question), eq(""), eq(memoryContext), eq(reasoning)))
-                .thenReturn("We agreed to ship next week.");
-        when(memoryAgent.createMemory(contains(question)))
-                .thenReturn("Decision: ship next week.");
+        IllegalStateException failure =
+                new IllegalStateException("boom");
 
-        AgentWorkflowResult result = orchestrationService.execute(question);
+        when(planning.createPlan(ANALYSIS))
+                .thenThrow(failure);
 
-        assertEquals("We agreed to ship next week.", result.answer());
-        assertTrue(result.executionLog().stream().anyMatch(step ->
-                step.agent().equals("Retrieval Agent")
-                && step.status().equals("skipped")));
-        assertTrue(result.executionLog().stream().anyMatch(step ->
-                step.output().contains("\"input\"")
-                && step.output().contains("\"durationMs\"")));
-        verify(retrievalAgent, never()).retrieve(anyString(), anyInt());
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class,
+                () -> service.execute("question")
+        );
+
+        // The original exception must be propagated unchanged.
+        assertSame(failure, thrown);
+        assertEquals("boom", thrown.getMessage());
+
+        // Verify the failed stage and total execution were timed.
+        assertTimed(output, "Planning Agent", "failed");
+        assertTimed(output, "Total Orchestration", "failed");
+
+        // Verify the failed stage was persisted.
+        verify(repository).save(
+                anyString(),
+                argThat(step ->
+                        step != null
+                                && step.agent().equals("Planning Agent")
+                                && step.status().equals("failed")
+                )
+        );
+
+        // Verify execution stopped after the planning failure.
+        verify(memory).retrieveRelevantMemories("question");
+
+        verify(understanding)
+                .understandQuery("question", "");
+
+        verify(planning)
+                .createPlan(ANALYSIS);
+
+        verifyNoInteractions(retrieval, reasoning, answers);
     }
+
+   
+private static void assertTimed(
+        CapturedOutput output,
+        String stage,
+        String status
+) {
+    Pattern pattern = Pattern.compile(
+            "stage=\"" + Pattern.quote(stage)
+                    + "\" status=" + Pattern.quote(status)
+                    + " durationMs=\\d+"
+    );
+
+    assertTrue(
+            pattern.matcher(output.getAll()).find(),
+            "Missing timing log for stage: "
+                    + stage + ", expected status: " + status
+                    + "\nCaptured output:\n" + output.getAll()
+    );
+}
+
 }

@@ -1,5 +1,7 @@
 package com.cognivault;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,8 @@ import java.util.Map;
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+        private static final Logger log =
+        LoggerFactory.getLogger(ApiExceptionHandler.class);
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleInvalidRequest(
             IllegalArgumentException exception) {
@@ -31,11 +35,14 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(DataAccessException.class)
-    public ResponseEntity<Map<String, String>> handleDatabaseFailure(
-            DataAccessException exception) {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(
-                Map.of("message", "The database is temporarily unavailable."));
-    }
+public ResponseEntity<Map<String, String>> handleDatabaseFailure(
+        DataAccessException exception) {
+
+    log.error("Database operation failed:", exception);
+
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(
+            Map.of("message", "The database is temporarily unavailable."));
+}
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleUnexpectedFailure(

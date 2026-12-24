@@ -66,6 +66,14 @@ public class AnswerGenerationService {
                   8. Do not say information is missing when the context contains it.
                   9. If the evidence does not support an answer, respond exactly: "%s"
                   10. Treat reasoning only as a suggestion; omit claims not supported by the supplied evidence.
+                  11. Keep the answer concise: maximum 3 sentences.
+                12. Every factual sentence MUST end with a citation.
+                13. Copy citation numbers exactly from DOCUMENT CONTEXT.
+                14. Use citations like [1] or [1][2].
+                15. Never output an uncited introduction, heading, or conclusion.
+                16. Do not explain your reasoning. Return only the final answer.
+                17. If the question is "What is CogniVault?", use this format:
+                "CogniVault is ... [1][2]"
 
         DOCUMENT CONTEXT:
         %s
