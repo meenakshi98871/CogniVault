@@ -1,6 +1,6 @@
 
 package com.cognivault.agent;
-
+import com.cognivault.OllamaMetrics;
 import com.cognivault.ExternalServiceException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -102,7 +102,7 @@ public class ReasoningAgent {
                 .body(request)
                 .retrieve()
                 .body(Map.class);
-
+        OllamaMetrics.log("Reasoning Agent", response);
         if (response == null || response.get("response") == null) {
             throw new ExternalServiceException(
                     "Ollama returned an empty reasoning response.");

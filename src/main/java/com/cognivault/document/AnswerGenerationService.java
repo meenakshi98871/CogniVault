@@ -2,6 +2,8 @@
 package com.cognivault.document;
 
 import com.cognivault.ExternalServiceException;
+import com.cognivault.OllamaMetrics;
+
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.http.MediaType;
@@ -108,7 +110,7 @@ public class AnswerGenerationService {
                 .body(request)
                 .retrieve()
                 .body(Map.class);
-
+        OllamaMetrics.log("Answer Generation", response);
         if (response == null || response.get("response") == null) {
             throw new ExternalServiceException(
                     "Ollama returned an empty answer-generation response.");

@@ -1,6 +1,6 @@
 
 package com.cognivault.agent;
-
+import com.cognivault.OllamaMetrics;
 import com.cognivault.ExternalServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -97,6 +97,7 @@ public class PlanningAgent {
                 .body(request)
                 .retrieve()
                 .body(Map.class);
+                OllamaMetrics.log("Planning Agent", response);
 
         if (response == null || response.get("response") == null) {
             throw new ExternalServiceException(

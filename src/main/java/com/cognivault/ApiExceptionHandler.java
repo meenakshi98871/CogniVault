@@ -45,9 +45,12 @@ public ResponseEntity<Map<String, String>> handleDatabaseFailure(
 }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, String>> handleUnexpectedFailure(
-            Exception exception) {
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
-                Map.of("message", "CogniVault could not complete the request."));
-    }
+public ResponseEntity<Map<String, String>> handleUnexpectedFailure(
+        Exception exception) {
+
+    log.error("Unexpected workflow execution failure:", exception);
+
+    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
+            Map.of("message", "CogniVault could not complete the request."));
+}
 }

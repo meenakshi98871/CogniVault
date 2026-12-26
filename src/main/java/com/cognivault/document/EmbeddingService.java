@@ -1,5 +1,5 @@
 package com.cognivault.document;
-
+import com.cognivault.OllamaMetrics;
 import com.cognivault.ExternalServiceException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -31,7 +31,7 @@ public class EmbeddingService {
                 .body(request)
                 .retrieve()
                 .body(Map.class);
-
+        OllamaMetrics.log("Embedding", response);
         Object value = response == null ? null : response.get("embeddings");
         if (!(value instanceof List<?> embeddings)
                 || embeddings.isEmpty()

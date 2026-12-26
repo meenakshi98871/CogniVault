@@ -1,1 +1,2 @@
-CogniVault is an Agentic RAG system that retrieves relevant information from documents.
+Get-ChildItem .\transformer-service -Recurse -File |
+Select-Object FullNameCogniVault is an Agentic RAG system that retrieves relevant information from documents.

@@ -1,7 +1,10 @@
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+import sys
+sys.modules["torchvision"] = None
 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+
 import torch
 
 MODEL_NAME = "google/flan-t5-base"
