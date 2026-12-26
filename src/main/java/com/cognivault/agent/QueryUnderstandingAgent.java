@@ -1,6 +1,6 @@
 
 package com.cognivault.agent;
-
+import com.cognivault.OllamaMetrics;
 import com.cognivault.ExternalServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -52,6 +52,15 @@ public class QueryUnderstandingAgent {
                                          5. Use conversation memory only to resolve references
                                                  in a follow-up question. Do not treat memory as
                                                  evidence for the document answer.
+                OUTPUT CONSTRAINTS:
+                - Keep intent within 4 words.
+                - Extract only the 5 most relevant entities.
+                - Use exactly one permitted taskType.
+                - Keep analysis within 8 words.
+                - Keep reformulatedQuery within 12 words.
+                - Preserve the original question's meaning.
+                - Do not introduce additional information requirements.
+                - Avoid explanations, repetition, and unnecessary detail.
 
                 Return only valid JSON with these fields:
                 {
@@ -83,6 +92,7 @@ public class QueryUnderstandingAgent {
                 .body(request)
                 .retrieve()
                 .body(Map.class);
+                OllamaMetrics.log("Query Understanding Agent", response);
 
         if (response == null || response.get("response") == null) {
             throw new ExternalServiceException(
