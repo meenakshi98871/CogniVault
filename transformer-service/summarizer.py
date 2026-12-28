@@ -2,12 +2,15 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import sys
-sys.modules["torchvision"] = None
-from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
 
+sys.modules["torchvision"] = None
+
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
 import torch
 
 MODEL_NAME = "google/flan-t5-base"
+MAX_INPUT_TOKENS = 512
+MAX_NEW_TOKENS = 100
 
 print("Loading CogniVault Transformer Summarizer...")
 
@@ -15,9 +18,20 @@ tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
 model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_NAME)
 model.eval()
 
+# Prevent forced EOS from making a cut-off summary look complete.
+model.generation_config.forced_eos_token_id = None
+
 print("Transformer Summarizer is ready!")
 
 app = FastAPI(title="CogniVault Transformer Memory Service")
+
+
+class InputTooLongError(ValueError):
+    pass
+
+
+class OutputCutOffError(ValueError):
+    pass
 
 
 class SummaryRequest(BaseModel):
@@ -29,38 +43,36 @@ class SummaryResponse(BaseModel):
 
 
 def summarize_memory(text: str) -> str:
-    """Generate a concise memory summary using a pretrained Transformer."""
+    """Generate a concise factual memory summary."""
 
     if not text or not text.strip():
         return ""
 
-    prompt = (
-        "Create a concise factual memory from the information below. "
-        "Preserve names, dates, numeric values, decisions, user "
-        "preferences, unresolved questions, and next tasks exactly. "
-        "When prior memory and new messages are both present, carry forward "
-        "prior facts unless new messages explicitly correct them, and add "
-        "new decisions or unresolved tasks without replacing unrelated facts. "
-        "Keep important facts even when shortening related details. "
-        "Use up to 5 short sentences or compact labeled facts. "
-        "Do not infer or invent information.\n\n"
-        f"Information:\n{text}\n\n"
-        "Concise memory note:"
-    )
+    prompt = f"summarize: {text}"
 
-    inputs = tokenizer(
-        prompt,
-        return_tensors="pt",
-        truncation=True,
-        max_length=512
-    )
+    # Do not silently truncate the input.
+    inputs = tokenizer(prompt, return_tensors="pt")
+
+    token_count = inputs["input_ids"].shape[1]
+
+    if token_count > MAX_INPUT_TOKENS:
+        raise InputTooLongError(
+            f"Input needs {token_count} tokens; "
+            f"the limit is {MAX_INPUT_TOKENS}."
+        )
 
     with torch.inference_mode():
         output = model.generate(
             **inputs,
-            max_new_tokens=100,
-            num_beams=2,
+            max_new_tokens=MAX_NEW_TOKENS,
+            num_beams=4,
             do_sample=False
+        )
+
+    # Reject output that did not terminate with EOS.
+    if tokenizer.eos_token_id not in output[0].tolist():
+        raise OutputCutOffError(
+            "The summary reached the output limit before finishing."
         )
 
     summary = tokenizer.decode(
@@ -73,6 +85,7 @@ def summarize_memory(text: str) -> str:
 
 @app.post("/summarize", response_model=SummaryResponse)
 def summarize(request: SummaryRequest):
+
     if not request.text.strip():
         raise HTTPException(
             status_code=400,
@@ -85,7 +98,14 @@ def summarize(request: SummaryRequest):
             detail="Text must not exceed 20000 characters."
         )
 
-    summary = summarize_memory(request.text)
+    try:
+        summary = summarize_memory(request.text)
+
+    except InputTooLongError as error:
+        raise HTTPException(status_code=413, detail=str(error))
+
+    except OutputCutOffError as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
     if not summary:
         raise HTTPException(

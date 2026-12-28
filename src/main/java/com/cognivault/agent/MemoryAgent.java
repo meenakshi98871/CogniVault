@@ -29,26 +29,47 @@ public class MemoryAgent {
         this.memoryRepository = memoryRepository;
     }
 
-    public String createMemory(String information) {
-        if (information == null || information.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Information for memory cannot be empty.");
-        }
+    
+public String createMemory(String information) {
+    String summary = prepareMemory(information);
+    storeMemory(summary);
+    return summary.trim();
+}
 
-        String summary = summarizerClient.summarize(information);
-        if (summary == null || summary.isBlank() || isLowValueSummary(summary)) {
-            throw new IllegalArgumentException(
-                "The generated memory summary does not contain useful information.");
-        }
-
-        boolean alreadyStored = memoryRepository.existsEquivalentMemory(summary);
-
-        if (!alreadyStored) {
-            memoryRepository.saveMemory(summary.trim());
-        }
-
-        return summary.trim();
+/** Summarizes and validates information without saving it. */
+public String prepareMemory(String information) {
+    if (information == null || information.isBlank()) {
+        throw new IllegalArgumentException(
+                "Information for memory cannot be empty.");
     }
+
+    String summary = summarizerClient.summarize(information);
+
+    if (summary == null || summary.isBlank() || isLowValueSummary(summary)) {
+        throw new IllegalArgumentException(
+                "The generated memory summary does not contain useful information.");
+    }
+
+    return summary;
+}
+
+/** Saves a validated summary if an equivalent memory does not exist. */
+public void storeMemory(String summary) {
+    if (summary == null || summary.isBlank()) {
+        throw new IllegalArgumentException(
+                "Memory summary cannot be empty.");
+    }
+
+    String normalizedSummary = summary.trim();
+
+    boolean alreadyStored =
+            memoryRepository.existsEquivalentMemory(normalizedSummary);
+
+    if (!alreadyStored) {
+        memoryRepository.saveMemory(normalizedSummary);
+    }
+}
+
 
     public List<Map<String, Object>> retrieveRelevantMemories(String query) {
         if (query == null || query.isBlank()) {

@@ -4,12 +4,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
-
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MemoryAgentTest {
@@ -33,6 +34,35 @@ class MemoryAgentTest {
         assertEquals(expected,
                 agent.retrieveRelevantMemories("refund period"));
         verify(repository).saveMemory("Refund period is 30 days.");
+    }
+
+    @Test
+    void preparesSummaryWithoutPersistingIt() {
+        TransformerSummarizerClient summarizer =
+                mock(TransformerSummarizerClient.class);
+        MemoryRepository repository = mock(MemoryRepository.class);
+        MemoryAgent agent = new MemoryAgent(summarizer, repository);
+        when(summarizer.summarize("raw conversation"))
+                .thenReturn("Decision: ship Friday.");
+
+        assertEquals("Decision: ship Friday.",
+                agent.prepareMemory("raw conversation"));
+
+        verify(repository, never()).saveMemory(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void storesPreparedSummaryOnlyOnce() {
+        TransformerSummarizerClient summarizer =
+                mock(TransformerSummarizerClient.class);
+        MemoryRepository repository = mock(MemoryRepository.class);
+        MemoryAgent agent = new MemoryAgent(summarizer, repository);
+        when(repository.existsEquivalentMemory("Decision: ship Friday."))
+                .thenReturn(false);
+
+        agent.storeMemory("Decision: ship Friday.");
+
+        verify(repository).saveMemory("Decision: ship Friday.");
     }
 
     @Test
@@ -102,4 +132,58 @@ class MemoryAgentTest {
 
         verify(repository, never()).saveMemory("Nothing important.");
     }
+
+@Test
+void trimsSummaryBeforeDuplicateCheckAndPersistence() {
+    TransformerSummarizerClient summarizer =
+            mock(TransformerSummarizerClient.class);
+    MemoryRepository repository = mock(MemoryRepository.class);
+    MemoryAgent agent = new MemoryAgent(summarizer, repository);
+
+    when(repository.existsEquivalentMemory("Decision: ship Friday."))
+            .thenReturn(false);
+
+    agent.storeMemory("  Decision: ship Friday.  ");
+
+    verify(repository).existsEquivalentMemory("Decision: ship Friday.");
+    verify(repository).saveMemory("Decision: ship Friday.");
+}
+
+@Test
+void rejectsBlankSummaryWithoutCheckingDatabase() {
+    TransformerSummarizerClient summarizer =
+            mock(TransformerSummarizerClient.class);
+    MemoryRepository repository = mock(MemoryRepository.class);
+    MemoryAgent agent = new MemoryAgent(summarizer, repository);
+
+    assertThrows(
+            IllegalArgumentException.class,
+            () -> agent.storeMemory("   ")
+    );
+
+    verifyNoInteractions(repository);
+}
+
+@Test
+void createMemoryReturnsTrimmedSummaryAndPersistsTrimmedValue() {
+    TransformerSummarizerClient summarizer =
+            mock(TransformerSummarizerClient.class);
+    MemoryRepository repository = mock(MemoryRepository.class);
+    MemoryAgent agent = new MemoryAgent(summarizer, repository);
+
+    when(summarizer.summarize("raw conversation"))
+            .thenReturn("  Decision: ship Friday.  ");
+
+    when(repository.existsEquivalentMemory("Decision: ship Friday."))
+            .thenReturn(false);
+
+    assertEquals(
+            "Decision: ship Friday.",
+            agent.createMemory("raw conversation")
+    );
+
+    verify(repository).existsEquivalentMemory("Decision: ship Friday.");
+    verify(repository).saveMemory("Decision: ship Friday.");
+}
+
 }

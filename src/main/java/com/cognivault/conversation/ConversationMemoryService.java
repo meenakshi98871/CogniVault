@@ -26,7 +26,7 @@ public class ConversationMemoryService {
 
     public synchronized boolean processWindowIfNeeded() {
         List<ConversationMessage> messages =
-                conversationManager.getMessages();
+                conversationManager.getPendingMessages();
 
         if (!slidingWindowManager.shouldSlide(messages)) {
             return false;
@@ -44,25 +44,25 @@ public class ConversationMemoryService {
                         message.getRole() + ": " + message.getContent())
                 .collect(Collectors.joining("\n"));
 
+        
         String priorMemory = memoryAgent.retrieveRelevantMemories(textToSummarize)
-                .stream()
-                .map(memory -> String.valueOf(memory.get("content")))
-                .filter(content -> !content.isBlank())
-                .collect(Collectors.joining("\n"));
+        .stream()
+        .map(memory -> memory.get("content"))
+        .filter(String.class::isInstance)
+        .map(String.class::cast)
+        .filter(content -> !content.isBlank())
+        .collect(Collectors.joining("\n"));
+
         if (!priorMemory.isBlank()) {
             textToSummarize = "Prior conversation memory:\n" + priorMemory
                     + "\n\nNew messages to integrate:\n" + textToSummarize;
         }
 
-        // Summarize and persist before modifying the active conversation.
-        memoryAgent.createMemory(textToSummarize);
+        // The slow summarization call happens outside the conversation lock.
+        String summary = memoryAgent.prepareMemory(textToSummarize);
 
-        // Remove only the messages that were successfully summarized and saved.
-        List<ConversationMessage> recentMessages =
-                slidingWindowManager.getRecentMessages(messages);
-
-        conversationManager.replaceMessages(recentMessages);
-
-        return true;
+        // Persist only if this exact pending batch is still current.
+        return conversationManager.commitSummary(
+                oldMessages, () -> memoryAgent.storeMemory(summary));
     }
 }

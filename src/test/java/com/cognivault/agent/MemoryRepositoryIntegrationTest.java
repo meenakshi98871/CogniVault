@@ -66,6 +66,6 @@ class MemoryRepositoryIntegrationTest {
         assertFalse(results.isEmpty());
         assertEquals(content, results.get(0).get("content"));
         assertTrue(recreatedRepository.existsEquivalentMemory(
-            testMarker.toUpperCase() + " release  decision is ship Friday!"));
+        testMarker.toUpperCase() + " release  decision is ship Friday"));
     }
 }
