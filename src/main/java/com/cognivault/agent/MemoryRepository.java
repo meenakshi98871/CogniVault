@@ -31,12 +31,8 @@ public class MemoryRepository {
                 SELECT EXISTS (
                     SELECT 1
                     FROM cognivault_memories
-                    WHERE LOWER(TRIM(REGEXP_REPLACE(
-                        REGEXP_REPLACE(content, '[^a-zA-Z0-9]+', ' ', 'g'),
-                        '[[:space:]]+', ' ', 'g')))
-                        = LOWER(TRIM(REGEXP_REPLACE(
-                            REGEXP_REPLACE(?, '[^a-zA-Z0-9]+', ' ', 'g'),
-                            '[[:space:]]+', ' ', 'g')))
+                    WHERE LOWER(TRIM(REGEXP_REPLACE(content, '[[:space:]]+', ' ', 'g')))
+                        = LOWER(TRIM(REGEXP_REPLACE(?, '[[:space:]]+', ' ', 'g')))
                 )
                 """,
                 Boolean.class,
