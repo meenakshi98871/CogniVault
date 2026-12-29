@@ -61,7 +61,8 @@ public class PlanningAgent {
                 5. Independent steps may run in parallel.
                 6. Include validation before returning the final answer.
                 7. Do not invent tools or claim that steps have executed.
-
+                8. Keep the goal and each action concise, using at most 10 words.
+                9. Return compact JSON without unnecessary whitespace.
                 Return only valid JSON in this structure:
                 {
                   "goal": "the user's goal",
