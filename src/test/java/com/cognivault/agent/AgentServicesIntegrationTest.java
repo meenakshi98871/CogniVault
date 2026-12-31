@@ -34,6 +34,18 @@ class AgentServicesIntegrationTest {
         @Autowired
         private AgentOrchestrationService orchestrationService;
 
+        @Autowired
+        private QueryUnderstandingAgent queryUnderstandingAgent;
+
+        @Autowired
+        private PlanningAgent planningAgent;
+
+        @Autowired
+        private ReasoningAgent reasoningAgent;
+
+        @Autowired
+        private AnswerGenerationService answerGenerationService;
+
         private String documentName;
 
         @BeforeEach
@@ -53,19 +65,17 @@ class AgentServicesIntegrationTest {
 
     @Test
     @Timeout(120)
-    void ollamaAndPythonServicesHandleGroundedAgentInputs() {
+        void aiAndPythonServicesHandleGroundedAgentInputs() {
         String question = "What refund period does the policy specify?";
         String context = "[1] Source: refund-policy.txt, chunk 1\n"
                 + "The policy allows a refund within 30 days.";
 
         Map<String, Object> analysis =
-                new QueryUnderstandingAgent().understandQuery(question);
-        Map<String, Object> plan = new PlanningAgent().createPlan(analysis);
-        String reasoning = new ReasoningAgent().reason(question, context);
-        String answer = new AnswerGenerationService()
-                .generateAnswer(question, context);
-        List<Double> embedding = new EmbeddingService()
-                .generateEmbedding(context);
+                queryUnderstandingAgent.understandQuery(question);
+        Map<String, Object> plan = planningAgent.createPlan(analysis);
+        String reasoning = reasoningAgent.reason(question, context);
+        String answer = answerGenerationService.generateAnswer(question, context);
+        List<Double> embedding = embeddingService.generateEmbedding(context);
         String memory = new TransformerSummarizerClient()
                 .summarize("Question: " + question + " Answer: " + answer);
 

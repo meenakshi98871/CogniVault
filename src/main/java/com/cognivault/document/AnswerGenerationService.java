@@ -2,15 +2,14 @@
 package com.cognivault.document;
 
 import com.cognivault.ExternalServiceException;
-import com.cognivault.OllamaMetrics;
+import com.cognivault.ai.OpenAiChatClient;
 
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.http.MediaType;
 
-import java.util.Map;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -21,38 +20,44 @@ public class AnswerGenerationService {
     static final String INSUFFICIENT_CONTEXT_ANSWER =
             "The retrieved sources do not provide enough cited evidence to answer this question.";
     private static final Pattern SOURCE_ID =
-            Pattern.compile("(?m)^\\[(\\d+)] Source:");
+            Pattern.compile("(?m)^\\[(\\d+)] Source:[^\\r\\n]*(?:\\r?\\n|$)");
     private static final Pattern CITATION = Pattern.compile("\\[(\\d+)]");
+    private static final Set<String> NON_CONTENT_WORDS = Set.of(
+            "the", "and", "for", "are", "was", "were", "with", "from",
+            "that", "this", "into", "its", "has", "have", "had", "does",
+            "not", "can", "will", "may", "but", "all", "each", "more",
+            "most", "than", "then", "about", "after", "before", "within",
+            "without", "under", "over", "their", "they", "you", "your",
+            "what", "when", "where", "which", "who", "why", "how", "also",
+            "only", "both", "per");
 
-    private final RestClient restClient;
+    private final OpenAiChatClient chatClient;
 
-    public AnswerGenerationService() {
-        this.restClient = RestClient.builder()
-                .baseUrl("http://localhost:11434")
-                .build();
+    public AnswerGenerationService(OpenAiChatClient chatClient) {
+        this.chatClient = chatClient;
     }
 
     public String generateAnswer(String question, String context) {
-                return generateAnswer(question, context, "", "");
+        return generateAnswer(question, context, "", "");
         }
 
-        public String generateAnswer(
-                        String question, String context, String reasoning) {
-                return generateAnswer(question, context, "", reasoning);
+    public String generateAnswer(
+            String question, String context, String reasoning) {
+        return generateAnswer(question, context, "", reasoning);
+    }
+
+    public String generateAnswer(
+            String question,
+            String documentContext,
+            String memoryContext,
+            String reasoning) {
+
+        String safeDocumentContext = documentContext == null ? "" : documentContext.trim();
+        String safeMemoryContext = memoryContext == null ? "" : memoryContext.trim();
+
+        if (safeDocumentContext.isBlank() && safeMemoryContext.isBlank()) {
+            return INSUFFICIENT_CONTEXT_ANSWER;
         }
-
-        public String generateAnswer(
-                        String question,
-                        String documentContext,
-                        String memoryContext,
-                        String reasoning) {
-
-                String safeDocumentContext = documentContext == null ? "" : documentContext.trim();
-                String safeMemoryContext = memoryContext == null ? "" : memoryContext.trim();
-
-                if (safeDocumentContext.isBlank() && safeMemoryContext.isBlank()) {
-                        return INSUFFICIENT_CONTEXT_ANSWER;
-                }
 
                 String prompt = """
         You are CogniVault, a document question-answering assistant.
@@ -96,30 +101,16 @@ public class AnswerGenerationService {
                 safeMemoryContext,
                 reasoning,
                 question);
-
-
-        Map<String, Object> request = Map.of(
-                "model", "llama3.2:3b",
-                "prompt", prompt,
-                "stream", false
-        );
-
-        Map<?, ?> response = restClient.post()
-                .uri("/api/generate")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(Map.class);
-        OllamaMetrics.log("Answer Generation", response);
-        if (response == null || response.get("response") == null) {
+        String response = chatClient.complete(prompt, false);
+        if (response == null || response.isBlank()) {
             throw new ExternalServiceException(
-                    "Ollama returned an empty answer-generation response.");
+                    "Chat API returned an empty answer-generation response.");
         }
 
-                return validateGroundedAnswer(
-                                response.get("response").toString(), safeDocumentContext);
+                return validateGroundedAnswer(response, safeDocumentContext);
     }
 
+        /** Checks citation IDs and lexical overlap only; this does not verify semantic entailment. */
         static String validateGroundedAnswer(String answer, String documentContext) {
                 if (answer == null || answer.isBlank()) {
                         return INSUFFICIENT_CONTEXT_ANSWER;
@@ -135,12 +126,8 @@ public class AnswerGenerationService {
                         return INSUFFICIENT_CONTEXT_ANSWER;
                 }
 
-                Set<String> sourceIds = new HashSet<>();
-                Matcher sourceMatcher = SOURCE_ID.matcher(documentContext);
-                while (sourceMatcher.find()) {
-                        sourceIds.add(sourceMatcher.group(1));
-                }
-                if (sourceIds.isEmpty()) {
+                Map<String, String> sourcePassages = extractSourcePassages(documentContext);
+                if (sourcePassages.isEmpty()) {
                         return INSUFFICIENT_CONTEXT_ANSWER;
                 }
 
@@ -149,19 +136,74 @@ public class AnswerGenerationService {
                         if (claim.isBlank()) {
                                 continue;
                         }
+
+                        Set<String> citedSources = new HashSet<>();
                         Matcher citations = CITATION.matcher(claim);
-                        boolean hasCitation = false;
                         while (citations.find()) {
-                                hasCitation = true;
-                                if (!sourceIds.contains(citations.group(1))) {
+                                String sourceId = citations.group(1);
+                                if (!sourcePassages.containsKey(sourceId)) {
                                         return INSUFFICIENT_CONTEXT_ANSWER;
                                 }
+                                citedSources.add(sourceId);
                         }
-                        if (!hasCitation) {
+                        if (citedSources.isEmpty()
+                                        || !hasLexicalOverlap(
+                                                        CITATION.matcher(claim).replaceAll(" "),
+                                                        citedSources,
+                                                        sourcePassages)) {
                                 return INSUFFICIENT_CONTEXT_ANSWER;
                         }
-                }
+        }
 
                 return normalizedAnswer;
+        }
+
+        private static Map<String, String> extractSourcePassages(String documentContext) {
+                Map<String, String> passages = new java.util.LinkedHashMap<>();
+                Matcher headers = SOURCE_ID.matcher(documentContext);
+                String sourceId = null;
+                int passageStart = 0;
+
+                while (headers.find()) {
+                        if (sourceId != null) {
+                                passages.put(sourceId,
+                                                documentContext.substring(passageStart, headers.start()).trim());
+                        }
+                        sourceId = headers.group(1);
+                        passageStart = headers.end();
+                }
+                if (sourceId != null) {
+                        passages.put(sourceId, documentContext.substring(passageStart).trim());
+                }
+                return passages;
+        }
+
+        private static boolean hasLexicalOverlap(
+                        String claim,
+                        Set<String> citedSources,
+                        Map<String, String> sourcePassages) {
+                Set<String> claimTerms = contentTerms(claim);
+                if (claimTerms.isEmpty()) {
+                        return false;
+                }
+
+                return citedSources.stream()
+                                .map(sourcePassages::get)
+                                .filter(java.util.Objects::nonNull)
+                                .map(AnswerGenerationService::contentTerms)
+                                .anyMatch(sourceTerms -> sourceTerms.stream().anyMatch(claimTerms::contains));
+        }
+
+        private static Set<String> contentTerms(String text) {
+                String normalized = text.toLowerCase(Locale.ROOT)
+                                .replaceAll("[^\\p{L}\\p{N}]+", " ")
+                                .trim();
+                if (normalized.isEmpty()) {
+                        return Set.of();
+                }
+                return Arrays.stream(normalized.split("\\s+"))
+                                .filter(term -> term.length() > 2)
+                                .filter(term -> !NON_CONTENT_WORDS.contains(term))
+                                .collect(java.util.stream.Collectors.toSet());
         }
 }

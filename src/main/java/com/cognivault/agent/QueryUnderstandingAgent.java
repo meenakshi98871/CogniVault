@@ -1,29 +1,21 @@
 
 package com.cognivault.agent;
-import com.cognivault.OllamaMetrics;
+import com.cognivault.ai.OpenAiChatClient;
 import com.cognivault.ExternalServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.http.MediaType;
 
 import java.util.Map;
 
 @Service
 public class QueryUnderstandingAgent {
 
-    private final RestClient restClient;
+        private final OpenAiChatClient chatClient;
     private final ObjectMapper objectMapper;
 
-    public QueryUnderstandingAgent() {
-        this(RestClient.builder()
-                .baseUrl("http://localhost:11434")
-                .build());
-    }
-
-    QueryUnderstandingAgent(RestClient restClient) {
-        this.restClient = restClient;
+        public QueryUnderstandingAgent(OpenAiChatClient chatClient) {
+                this.chatClient = chatClient;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -79,34 +71,21 @@ public class QueryUnderstandingAgent {
                 %s
                 """.formatted(question, memorySection);
 
-        Map<String, Object> request = Map.of(
-                "model", "llama3.2:3b",
-                "prompt", prompt,
-                "stream", false,
-                "format", "json"
-        );
+        String response = chatClient.complete(prompt, true);
 
-        Map<?, ?> response = restClient.post()
-                .uri("/api/generate")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(Map.class);
-                OllamaMetrics.log("Query Understanding Agent", response);
-
-        if (response == null || response.get("response") == null) {
+        if (response == null || response.isBlank()) {
             throw new ExternalServiceException(
-                    "Ollama returned an empty query-analysis response.");
+                    "Chat API returned an empty query-analysis response.");
         }
 
         try {
             return objectMapper.readValue(
-                    response.get("response").toString(),
+                    response,
                     new TypeReference<Map<String, Object>>() {}
             );
         } catch (Exception e) {
             throw new ExternalServiceException(
-                    "Ollama returned invalid query-analysis JSON.", e);
+                                        "Chat API returned invalid query-analysis JSON.", e);
         }
     }
 }

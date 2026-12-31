@@ -29,7 +29,7 @@ public class ApiExceptionHandler {
         String message = exception instanceof ExternalServiceException
                 && exception.getMessage() != null
                 ? exception.getMessage()
-                : "An AI service could not be reached. Check that Ollama and the memory summarizer are running.";
+                : "An AI service could not be reached. Check the configured AI API and memory summarizer.";
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(
                 Map.of("message", message));
     }

@@ -27,6 +27,9 @@ public class TextChunkingService {
 
         while (start < text.length()) {
             int end = Math.min(start + CHUNK_SIZE, text.length());
+            if (splitsSurrogatePair(text, end)) {
+                end++;
+            }
             String content = text.substring(start, end);
 
             chunks.add(new DocumentChunk(
@@ -43,8 +46,18 @@ public class TextChunkingService {
             }
 
             start = end - CHUNK_OVERLAP;
+            if (splitsSurrogatePair(text, start)) {
+                start--;
+            }
         }
 
         return chunks;
+    }
+
+    private boolean splitsSurrogatePair(String text, int boundary) {
+        return boundary > 0
+                && boundary < text.length()
+                && Character.isHighSurrogate(text.charAt(boundary - 1))
+                && Character.isLowSurrogate(text.charAt(boundary));
     }
 }

@@ -1,5 +1,21 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import "./App.css";
+
+async function fetchDocumentCounts(signal) {
+  const [documentsResponse, chunksResponse] = await Promise.all([
+    fetch("http://localhost:8080/api/documents", { signal }),
+    fetch("http://localhost:8080/api/documents/count", { signal }),
+  ]);
+
+  if (!documentsResponse.ok || !chunksResponse.ok) {
+    throw new Error("Failed to load counts");
+  }
+
+  return {
+    chunks: await documentsResponse.json(),
+    totalChunks: await chunksResponse.json(),
+  };
+}
 
 function App() {
   const [question, setQuestion] = useState("");
@@ -12,32 +28,42 @@ function App() {
   const [uploadMessage, setUploadMessage] = useState("");
   const [documentCount, setDocumentCount] = useState(0);
   const [chunkCount, setChunkCount] = useState(0);
-  const loadCounts = async () => {
-  try {
-    const [documentsResponse, chunksResponse] = await Promise.all([
-      fetch("http://localhost:8080/api/documents"),
-      fetch("http://localhost:8080/api/documents/count"),
-    ]);
 
-    if (!documentsResponse.ok || !chunksResponse.ok) {
-      throw new Error("Failed to load counts");
-    }
-
-    const chunks = await documentsResponse.json();
-    const totalChunks = await chunksResponse.json();
-
+  const applyCounts = useCallback(({ chunks, totalChunks }) => {
     setChunkCount(Number(totalChunks));
-    console.log("Chunks:", totalChunks, "Documents:", chunks);
     setDocumentCount(
       new Set(chunks.map((chunk) => chunk.documentName)).size
     );
-  } catch (err) {
-    console.error("Could not load document counts:", err);
-  }
-};
-useEffect(() => {
-  loadCounts();
-}, []);
+  }, []);
+
+  const loadCounts = async (signal) => {
+    try {
+      const counts = await fetchDocumentCounts(signal);
+      if (signal?.aborted) return;
+      applyCounts(counts);
+    } catch (err) {
+      if (!signal?.aborted) {
+        console.error("Could not load document counts:", err);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDocumentCounts(controller.signal)
+      .then((counts) => {
+        if (!controller.signal.aborted) {
+          applyCounts(counts);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          console.error("Could not load document counts:", err);
+        }
+      });
+
+    return () => controller.abort();
+  }, [applyCounts]);
   const handleUpload = async (event) => {
   const file = event.target.files[0];
 
@@ -97,10 +123,32 @@ useEffect(() => {
         )}`
       );
 
-      const result = await response.json();
+      const responseBody = await response.text();
+      let result;
+      try {
+        result = responseBody ? JSON.parse(responseBody) : null;
+      } catch {
+        result = { message: responseBody };
+      }
 
       if (!response.ok) {
-        throw new Error(result.message || "Failed to get an answer.");
+        const backendMessage = typeof result === "string"
+          ? result
+          : result?.message;
+        const isSafeMessage = typeof backendMessage === "string"
+          && backendMessage.trim()
+          && !/<\/?[a-z][^>]*>/i.test(backendMessage)
+          && !/(^\s*at\s|Exception|Traceback|Caused by:)/mi.test(backendMessage);
+
+        throw new Error(
+          isSafeMessage
+            ? backendMessage
+            : `Request failed (HTTP ${response.status}). Please try again.`
+        );
+      }
+
+      if (!result || typeof result !== "object") {
+        throw new Error("Failed to get an answer.");
       }
 
       setAnswer(result.answer);
@@ -131,7 +179,7 @@ useEffect(() => {
         </nav>
 
         <div className="sidebar-bottom">
-          <span className="status-dot"></span> Local AI · Ollama
+          <span className="status-dot"></span> AI Provider
         </div>
       </aside>
 
@@ -168,8 +216,8 @@ useEffect(() => {
 
           <article className="stat-card">
             <span>AI model</span>
-            <h2 className="model">Llama 3.2</h2>
-            <p>Running locally with Ollama</p>
+            <h2 className="model">Configured AI Model</h2>
+            <p>Configured through backend environment variables</p>
           </article>
         </section>
 
@@ -289,7 +337,7 @@ useEffect(() => {
           </article>
         </section>
 
-        <footer>CogniVault · Built with React, Spring Boot & Ollama</footer>
+        <footer>CogniVault · Built with React, Spring Boot & configurable AI APIs</footer>
       </main>
     </div>
   );

@@ -49,4 +49,28 @@ class AnswerGenerationServiceTest {
                         "The provided documents do not contain enough information.",
                         "[1] Source: policy.txt, chunk 1\nRefunds last 30 days."));
     }
+
+    @Test
+    void rejectsCitationWhenClaimHasNoLexicalOverlapWithItsSource() {
+        String documentContext = "[1] Source: policy.txt, chunk 1\n"
+                + "Refunds are available within 30 days.";
+
+        assertEquals(AnswerGenerationService.INSUFFICIENT_CONTEXT_ANSWER,
+                AnswerGenerationService.validateGroundedAnswer(
+                        "The warranty covers repairs for two years [1].",
+                        documentContext));
+    }
+
+    @Test
+    void rejectsClaimWhenOnlyAnUncitedPassageHasLexicalOverlap() {
+        String documentContext = "[1] Source: refund.txt, chunk 1\n"
+                + "Refunds are available within 30 days.\n\n"
+                + "[2] Source: warranty.txt, chunk 1\n"
+                + "The warranty covers repairs for two years.";
+
+        assertEquals(AnswerGenerationService.INSUFFICIENT_CONTEXT_ANSWER,
+                AnswerGenerationService.validateGroundedAnswer(
+                        "The warranty covers repairs for two years [1].",
+                        documentContext));
+    }
 }

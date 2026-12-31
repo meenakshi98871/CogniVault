@@ -15,11 +15,11 @@ class ApiExceptionHandlerTest {
     void returnsActionableMessageForKnownServiceFailure() {
         var response = handler.handleExternalServiceFailure(
                 new ExternalServiceException(
-                        "Ollama returned an empty answer-generation response."));
+                        "Chat API returned an empty answer-generation response."));
 
         assertEquals(HttpStatus.BAD_GATEWAY, response.getStatusCode());
         assertEquals(
-                "Ollama returned an empty answer-generation response.",
+                "Chat API returned an empty answer-generation response.",
                 response.getBody().get("message"));
     }
 
@@ -30,7 +30,7 @@ class ApiExceptionHandlerTest {
 
         assertEquals(HttpStatus.BAD_GATEWAY, response.getStatusCode());
         assertEquals(
-                "An AI service could not be reached. Check that Ollama and the memory summarizer are running.",
+                "An AI service could not be reached. Check the configured AI API and memory summarizer.",
                 response.getBody().get("message"));
     }
 }

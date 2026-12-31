@@ -39,7 +39,7 @@ public class SemanticSearchService {
 
         if (queryEmbedding == null || queryEmbedding.size() != 768) {
             throw new ExternalServiceException(
-                "Ollama returned an embedding with an invalid dimension.");
+                "Embedding API returned a vector with an incompatible dimension; expected 768.");
         }
 
         StringBuilder vector = new StringBuilder("[");

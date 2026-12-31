@@ -1,12 +1,10 @@
 
 package com.cognivault.agent;
-import com.cognivault.OllamaMetrics;
+import com.cognivault.ai.OpenAiChatClient;
 import com.cognivault.ExternalServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.http.MediaType;
 
 import java.util.List;
 import java.util.Map;
@@ -14,17 +12,11 @@ import java.util.Map;
 @Service
 public class PlanningAgent {
 
-    private final RestClient restClient;
+    private final OpenAiChatClient chatClient;
     private final ObjectMapper objectMapper;
 
-    public PlanningAgent() {
-                this(RestClient.builder()
-                                .baseUrl("http://localhost:11434")
-                                .build());
-        }
-
-        PlanningAgent(RestClient restClient) {
-                this.restClient = restClient;
+    public PlanningAgent(OpenAiChatClient chatClient) {
+                this.chatClient = chatClient;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -85,38 +77,26 @@ public class PlanningAgent {
                 %s
                 """.formatted(analysisJson);
 
-        Map<String, Object> request = Map.of(
-                "model", "llama3.2:3b",
-                "prompt", prompt,
-                "stream", false,
-                "format", "json"
-        );
+        String response = chatClient.complete(prompt, true);
 
-        Map<?, ?> response = restClient.post()
-                .uri("/api/generate")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(Map.class);
-                OllamaMetrics.log("Planning Agent", response);
-
-        if (response == null || response.get("response") == null) {
+        if (response == null || response.isBlank()) {
             throw new ExternalServiceException(
-                    "Ollama returned an empty planning response.");
+                    "Chat API returned an empty planning response.");
         }
 
         try {
             Map<String, Object> plan = objectMapper.readValue(
-                    response.get("response").toString(),
+                    response,
                     new TypeReference<Map<String, Object>>() {}
             );
 
             validatePlan(plan);
+            normalizeRetrievalDecision(plan);
             return plan;
 
         } catch (Exception e) {
             throw new ExternalServiceException(
-                    "Ollama returned an invalid execution plan.", e);
+                                        "Chat API returned an invalid execution plan.", e);
         }
     }
 
@@ -137,5 +117,10 @@ public class PlanningAgent {
                         "Planning Agent returned an invalid step");
             }
         }
+    }
+
+    private void normalizeRetrievalDecision(Map<String, Object> plan) {
+        plan.put("requiresRetrieval", true);
+        plan.put("retrievalStrategy", "semantic");
     }
 }

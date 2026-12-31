@@ -143,58 +143,18 @@ public class AgentOrchestrationService {
 
         int retrievalLimit = plannedRetrievalLimit(plan);
 
-        Map<String, Object> retrieval;
-        String retrievalStatus;
-
-        if (shouldSkipRetrieval(plan)) {
-
-            long skipStart = System.nanoTime();
-
-            retrieval = Map.of(
-                    "query", retrievalQuery,
-                    "retrievedChunks", List.of(),
-                    "chunkCount", 0,
-                    "context", "",
-                    "skipped", true,
-                    "input", Map.of(
-                            "query", retrievalQuery,
-                            "limit", retrievalLimit,
-                            "strategy", valueOrFallback(
-                                    plan.get("retrievalStrategy"),
-                                    "memory")
-                    ),
-                    "durationMs", 0
-            );
-
-            retrievalStatus = "skipped";
-
-            logStage(
-                    executionId,
-                    "Retrieval Agent",
-                    "skipped",
-                    skipStart
-            );
-
-        } else {
-
-            retrieval = executeStage(
-                    executionId,
-                    executionLog,
-                    "Retrieval Agent",
-                    () -> retrievalAgent.retrieve(
-                            retrievalQuery,
-                            retrievalLimit)
-            );
-
-            retrievalStatus =
-                    retrieval == null || retrieval.isEmpty()
-                            ? "skipped"
-                            : (documentChunks(
-                                    retrieval.get("retrievedChunks")).isEmpty()
-                                    && memoryContext.isBlank()
-                                    ? "no_context"
-                                    : "completed");
-        }
+        Map<String, Object> retrieval = executeStage(
+                executionId,
+                executionLog,
+                "Retrieval Agent",
+                () -> retrievalAgent.retrieve(retrievalQuery, retrievalLimit)
+        );
+        String retrievalStatus = retrieval == null || retrieval.isEmpty()
+                ? "skipped"
+                : (documentChunks(retrieval.get("retrievedChunks")).isEmpty()
+                        && memoryContext.isBlank()
+                        ? "no_context"
+                        : "completed");
 
         String context = valueOrFallback(
                 retrieval == null ? null : retrieval.get("context"),
@@ -215,26 +175,58 @@ public class AgentOrchestrationService {
                 retrieval
         );
 
-        String reasoning = executeStage(
-                executionId,
-                executionLog,
-                "Reasoning Agent",
-                () -> reasoningAgent.reason(
-                        question,
-                        context,
-                        memoryContext,
-                        plannedReasoningDirective(plan))
-        );
+
+        String reasoning;
+        String reasoningStatus;
+
+        if (canSkipReasoning(
+                queryAnalysis,
+                plan,
+                memoryContext,
+                context,
+                chunks
+        )) {
+            long skipStart = System.nanoTime();
+
+            reasoning = "";
+            reasoningStatus = "skipped";
+
+            logStage(
+                    executionId,
+                    "Reasoning Agent",
+                    "skipped",
+                    skipStart
+            );
+
+        } else {
+            reasoning = executeStage(
+                    executionId,
+                    executionLog,
+                    "Reasoning Agent",
+                    () -> reasoningAgent.reason(
+                            question,
+                            context,
+                            memoryContext,
+                            plannedReasoningDirective(plan)
+                    )
+            );
+
+            reasoningStatus =
+                    context.isBlank() && memoryContext.isBlank()
+                            ? "no_context"
+                            : "completed";
+        }
 
         addStep(
                 executionId,
                 executionLog,
                 "Reasoning Agent",
-                context.isBlank() && memoryContext.isBlank()
-                        ? "no_context"
-                        : "completed",
-                reasoning
+                reasoningStatus,
+                reasoningStatus.equals("skipped")
+                        ? "simple_single_chunk_no_memory"
+                        : reasoning
         );
+
 
         String answer;
 
@@ -380,24 +372,32 @@ public class AgentOrchestrationService {
                 : fallback;
     }
 
-    private boolean shouldSkipRetrieval(Map<String, Object> plan) {
+    private boolean canSkipReasoning(
+            Map<String, Object> analysis,
+            Map<String, Object> plan,
+            String memoryContext,
+            String context,
+            List<DocumentChunk> chunks) {
 
-        if (plan == null) {
+        if (analysis == null || plan == null
+                || memoryContext == null
+                || context == null
+                || chunks == null) {
             return false;
         }
 
-        Object requiresRetrieval = plan.get("requiresRetrieval");
+        Object taskType = analysis.get("taskType");
 
-        if (requiresRetrieval instanceof Boolean bool) {
-            return !bool;
-        }
-
-        Object retrievalStrategy = plan.get("retrievalStrategy");
-
-        return retrievalStrategy instanceof String strategy
-                && ("memory".equalsIgnoreCase(strategy)
-                || "none".equalsIgnoreCase(strategy));
+        return taskType instanceof String type
+                && "simple".equalsIgnoreCase(type.trim())
+                && memoryContext.isBlank()
+                && !context.isBlank()
+                && chunks.size() == 1
+                && Boolean.TRUE.equals(plan.get("requiresRetrieval"))
+                && Boolean.FALSE.equals(plan.get("requiresMemory"))
+                && Boolean.FALSE.equals(plan.get("requiresTools"));
     }
+
 
     private int plannedRetrievalLimit(Map<String, Object> plan) {
 

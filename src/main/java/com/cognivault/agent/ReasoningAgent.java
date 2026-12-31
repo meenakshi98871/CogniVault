@@ -1,26 +1,16 @@
 
 package com.cognivault.agent;
-import com.cognivault.OllamaMetrics;
+import com.cognivault.ai.OpenAiChatClient;
 import com.cognivault.ExternalServiceException;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-
-import java.util.Map;
 
 @Service
 public class ReasoningAgent {
 
-    private final RestClient restClient;
+        private final OpenAiChatClient chatClient;
 
-    public ReasoningAgent() {
-                this(RestClient.builder()
-                                .baseUrl("http://localhost:11434")
-                                .build());
-        }
-
-        ReasoningAgent(RestClient restClient) {
-                this.restClient = restClient;
+        public ReasoningAgent(OpenAiChatClient chatClient) {
+                                this.chatClient = chatClient;
     }
 
     public String reason(String question, String context) {
@@ -90,24 +80,12 @@ public class ReasoningAgent {
                         safeMemoryContext,
                         question);
 
-        Map<String, Object> request = Map.of(
-                "model", "llama3.2:3b",
-                "prompt", prompt,
-                "stream", false
-        );
-
-        Map<?, ?> response = restClient.post()
-                .uri("/api/generate")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(Map.class);
-        OllamaMetrics.log("Reasoning Agent", response);
-        if (response == null || response.get("response") == null) {
+        String response = chatClient.complete(prompt, false);
+        if (response == null || response.isBlank()) {
             throw new ExternalServiceException(
-                    "Ollama returned an empty reasoning response.");
+                    "Chat API returned an empty reasoning response.");
         }
 
-        return response.get("response").toString().trim();
+        return response.trim();
     }
 }
