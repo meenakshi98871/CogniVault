@@ -40,10 +40,9 @@ Sources: [Day 3 report](src/main/Docs/2026-12-26.md), [Day 5 report](src/main/Do
 ## Current Capabilities and Limitations
 
 - Text document upload, chunking, embedding, semantic retrieval, multi-agent answering, and source citations have focused automated tests.
-- Chat and embedding clients have mocked HTTP tests; the production AI providers and PostgreSQL have not been verified together end to end in the current environment.
 - CogniVault requires exactly 768 embedding dimensions. A provider and model must support that output.
 - Stored vectors are tied to the model that created them. Re-embed all existing chunks before switching embedding models; matching dimensions do not make different models' vectors compatible.
-- Citation checks validate source IDs and basic word overlap only. They cannot establish semantic entailment, and may reject valid paraphrases or accept claims that share words but are unsupported.
+
 
 ## Setup
 
